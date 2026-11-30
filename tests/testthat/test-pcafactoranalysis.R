@@ -51,6 +51,80 @@ test_that("PCA: Select components by eigenvalue", {
     expect_equal(ncol(test.pca$loadings), 2)
 })
 
+test_that("PCA: more components than variables is a user error", {
+    set.seed(1)
+    dat <- data.frame(a = rnorm(50), b = rnorm(50), c = rnorm(50), d = rnorm(50))
+    expect_error(PrincipalComponentsAnalysis(dat, select.n.rule = "Number of components", n.factors = 5),
+                 paste0("Number of components (5) is more than the number of variables with variation (4). ",
+                        "Please set Number of components to 4 or fewer."),
+                 class = "UserError", fixed = TRUE)
+    expect_error(PrincipalComponentsAnalysis(dat, select.n.rule = "Number of components", n.factors = 4), NA)
+
+    dat$b <- 1
+    dat$d <- 2
+    expect_error(suppressWarnings(PrincipalComponentsAnalysis(dat, select.n.rule = "Number of components",
+                                                              n.factors = 3)),
+                 paste0("Number of components (3) is more than the number of variables with variation (2). ",
+                        "Please set Number of components to 2 or fewer."),
+                 class = "UserError", fixed = TRUE)
+})
+
+test_that("PCA: correlations that can't be calculated are a user error", {
+    pairwise <- "Use partial data (pairwise correlations)"
+    set.seed(2)
+    dat <- data.frame(a = rnorm(50), b = rnorm(50), c = rnorm(50), d = rnorm(50))
+    dat$a[1:25] <- NA
+    dat$c[26:50] <- NA
+    no.cases.in.common <- paste0("The correlation between 'a' and 'c' can't be calculated, because no cases have ",
+                                 "values for both. Please remove one of these variables from the analysis.")
+    for (rule in c("Kaiser rule", "Number of components"))
+        expect_error(PrincipalComponentsAnalysis(dat, missing = pairwise, select.n.rule = rule),
+                     no.cases.in.common, class = "UserError", fixed = TRUE)
+    expect_error(PrincipalComponentsAnalysis(dat, weights = runif(50), missing = pairwise),
+                 no.cases.in.common, class = "UserError", fixed = TRUE)
+
+    dat <- data.frame(a = rnorm(50), b = c(rep(1, 10), rnorm(40)), c = rnorm(50))
+    dat$a[11:50] <- NA
+    # cor() warns that the standard deviation is zero before the error
+    expect_error(suppressWarnings(PrincipalComponentsAnalysis(dat, missing = pairwise)),
+                 paste0("The correlation between 'a' and 'b' can't be calculated, because 'b' has the same value ",
+                        "in all 10 cases that have values for both. ",
+                        "Please remove one of these variables from the analysis."),
+                 class = "UserError", fixed = TRUE)
+
+    dat <- data.frame(a = c(rep(1, 10), rnorm(20), rep(NA, 20)), b = c(rep(2, 10), rep(NA, 20), rnorm(20)),
+                      c = rnorm(50))
+    expect_error(suppressWarnings(PrincipalComponentsAnalysis(dat, missing = pairwise)),
+                 paste0("The correlation between 'a' and 'b' can't be calculated, because both have the same value ",
+                        "in all 10 cases that have values for both. ",
+                        "Please remove one of these variables from the analysis."),
+                 class = "UserError", fixed = TRUE)
+
+    dat <- data.frame(a = c(1, rep(NA, 49)), b = rnorm(50), c = rnorm(50))
+    expect_error(suppressWarnings(PrincipalComponentsAnalysis(dat, missing = pairwise)),
+                 paste0("Correlations can't be calculated between these pairs of variables: ",
+                        "'a' and 'b' (only 1 case has values for both); 'a' and 'c' (only 1 case has values for both). ",
+                        "Please remove one variable of each pair from the analysis."),
+                 class = "UserError", fixed = TRUE)
+
+    # An infinite value gives a correlation of NaN with neither reason above, so no reason is given
+    dat <- data.frame(a = c(Inf, rnorm(49)), b = rnorm(50), c = rnorm(50))
+    expect_error(suppressWarnings(PrincipalComponentsAnalysis(dat, missing = pairwise)),
+                 paste0("Correlations can't be calculated between these pairs of variables: 'a' and 'b'; 'a' and 'c'. ",
+                        "Please remove one variable of each pair from the analysis."),
+                 class = "UserError", fixed = TRUE)
+
+    dat <- data.frame(a = rnorm(50), b = rnorm(50), c = rnorm(50), d = rnorm(50), e = rnorm(50))
+    dat$a[1:25] <- NA
+    dat[26:50, c("b", "c", "d", "e")] <- NA
+    expect_error(PrincipalComponentsAnalysis(dat, missing = pairwise),
+                 paste0("Correlations can't be calculated between these pairs of variables: ",
+                        "'a' and 'b' (no cases have values for both); 'a' and 'c' (no cases have values for both); ",
+                        "'a' and 'd' (no cases have values for both); and 1 more. ",
+                        "Please remove one variable of each pair from the analysis."),
+                 class = "UserError", fixed = TRUE)
+})
+
 test_that("PCA: show.labels", {
 
     z <- PrincipalComponentsAnalysis(data = test.data.1, show.labels = TRUE, missing = "Use partial data (pairwise correlations)")
