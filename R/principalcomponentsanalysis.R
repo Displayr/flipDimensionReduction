@@ -134,6 +134,9 @@ PrincipalComponentsAnalysis <- function(data,
     else
         input.matrix <- correlation.matrix
 
+    if (!all(is.finite(input.matrix)))
+        stopForMissingCorrelations(input.matrix, prepared.data$subset.data, prepared.data$subset.weights)
+
     # Compute eigenvalues for component selection
     if (select.n.rule %in% c("Kaiser rule", "Eigenvalues over"))
     {
@@ -152,6 +155,10 @@ PrincipalComponentsAnalysis <- function(data,
         }
         n.factors <- sum(eigens$values > eigen.min, na.rm = TRUE)
     }
+    n.variables <- ncol(input.matrix)
+    if (n.factors > n.variables)
+        StopForUserError("Number of components (", n.factors, ") is more than the number of variables with variation (",
+                         n.variables, "). Please set Number of components to ", n.variables, " or fewer.")
     stdmat <- matrix(rep(stddevs, n.factors), ncol = n.factors)
 
     # Unrotated loadings
@@ -866,4 +873,55 @@ throwWarningAbout2DScatterplotNotPossible <- function(select.n.rule, eigenvalues
     }
     warning(warn.prefix, "However, two components are required to create a 2D Scatterplot. ",
             "Consequently, the first two components were computed and used to create the 2D Scatterplot.")
+}
+
+#' @param input.matrix The correlation or covariance matrix, with at least one missing or infinite value.
+#' @param data The data the matrix was computed from.
+#' @param weights The weights used to compute the matrix, or NULL.
+#' @noRd
+stopForMissingCorrelations <- function(input.matrix, data, weights)
+{
+    max.pairs.shown <- 3L
+    pairs <- which(!is.finite(input.matrix) & upper.tri(input.matrix), arr.ind = TRUE)
+    n.pairs <- nrow(pairs)
+    # Not expected, since a non-finite variance also makes that variable's other cells non-finite,
+    # so this is a plain stop() that gets reported rather than a user error
+    if (n.pairs == 0)
+        stop("Could not perform PCA on the input matrix, because the variance of a variable is missing or infinite.")
+    variable.names <- sQuote(colnames(input.matrix), q = FALSE)
+    describePair <- function(i, j)
+    {
+        x <- data[, i]
+        y <- data[, j]
+        # The cases the correlation uses, as in flipStatistics::Correlation
+        in.common <- !is.na(x) & !is.na(y)
+        if (!is.null(weights))
+            in.common <- in.common & !is.na(weights) & weights > 0
+        n.in.common <- sum(in.common)
+        has.one.value <- c(length(unique(x[in.common])) == 1, length(unique(y[in.common])) == 1)
+        reason <- if (n.in.common == 0)
+            "no cases have values for both"
+        else if (n.in.common == 1)
+            "only 1 case has values for both"
+        else if (any(has.one.value))
+            paste0(if (all(has.one.value)) "both have" else paste(variable.names[c(i, j)][has.one.value], "has"),
+                   " the same value in all ", n.in.common, " cases that have values for both")
+        list(variables = paste(variable.names[i], "and", variable.names[j]), reason = reason)
+    }
+    if (n.pairs == 1)
+    {
+        pair <- describePair(pairs[1, 1], pairs[1, 2])
+        StopForUserError("The correlation between ", pair$variables, " can't be calculated",
+                         if (!is.null(pair$reason)) paste0(", because ", pair$reason),
+                         ". Please remove one of these variables from the analysis.")
+    }
+    shown <- vapply(seq_len(min(n.pairs, max.pairs.shown)), function(k)
+    {
+        pair <- describePair(pairs[k, 1], pairs[k, 2])
+        paste0(pair$variables, if (!is.null(pair$reason)) paste0(" (", pair$reason, ")"))
+    }, character(1))
+    if (n.pairs > max.pairs.shown)
+        shown <- c(shown, paste0("and ", n.pairs - max.pairs.shown, " more"))
+    StopForUserError("Correlations can't be calculated between these pairs of variables: ",
+                     paste(shown, collapse = "; "), ". Please remove one variable of each pair from the analysis.")
 }
