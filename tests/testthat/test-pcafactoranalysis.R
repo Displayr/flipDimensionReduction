@@ -125,6 +125,16 @@ test_that("PCA: correlations that can't be calculated are a user error", {
                  class = "UserError", fixed = TRUE)
 })
 
+test_that("PCA: a non-finite variance with finite covariances is reported, not shown as a user error", {
+    input.matrix <- matrix(c(Inf, 0.1, 0.1, 1), nrow = 2, dimnames = list(c("a", "b"), c("a", "b")))
+    error <- tryCatch(flipDimensionReduction:::stopForMissingCorrelations(input.matrix, data.frame(a = 1:3, b = 1:3), NULL),
+                      error = identity)
+    expect_s3_class(error, "error")
+    expect_false(inherits(error, "UserError"))
+    expect_equal(conditionMessage(error),
+                 "Could not perform PCA on the input matrix, because the variance of a variable is missing or infinite.")
+})
+
 test_that("PCA: show.labels", {
 
     z <- PrincipalComponentsAnalysis(data = test.data.1, show.labels = TRUE, missing = "Use partial data (pairwise correlations)")

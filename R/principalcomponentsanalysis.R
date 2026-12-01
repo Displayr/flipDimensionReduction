@@ -884,9 +884,11 @@ stopForMissingCorrelations <- function(input.matrix, data, weights)
     max.pairs.shown <- 3L
     pairs <- which(!is.finite(input.matrix) & upper.tri(input.matrix), arr.ind = TRUE)
     n.pairs <- nrow(pairs)
+    # Not expected, since a non-finite variance also makes that variable's other cells non-finite,
+    # so this is a plain stop() that gets reported rather than a user error
     if (n.pairs == 0)
-        return(invisible(NULL))
-    variable.names <- paste0("'", colnames(input.matrix), "'")
+        stop("Could not perform PCA on the input matrix, because the variance of a variable is missing or infinite.")
+    variable.names <- sQuote(colnames(input.matrix), q = FALSE)
     describePair <- function(i, j)
     {
         x <- data[, i]
